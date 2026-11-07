@@ -601,6 +601,9 @@ def join_rejection_reason(page):
          "Zoom asks for a passcode: use the invite link that carries ?pwd=."),
         ("automated bots aren't allowed",
          "Zoom's bot check refused this browser (it wants a signed-in user)."),
+        ("sign in to join this meeting",
+         "Zoom refused the join: the host requires participants to be signed "
+         "in with a Zoom account."),
         ("incorrect password",
          "Zoom rejected the meeting passcode."),
         ("incorrect passcode",

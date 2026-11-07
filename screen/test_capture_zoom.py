@@ -80,6 +80,12 @@ class ZoomJoinTest(unittest.TestCase):
             Page(text="Automated bots aren't allowed to join this meeting."))
         self.assertIn("bot check", reason)
 
+    def test_the_hosts_sign_in_requirement_is_a_refusal(self):
+        reason = capture.join_rejection_reason(Page(
+            text="Sign in to join this meeting The host requires participants"
+                 " to be signed in with a Zoom account."))
+        self.assertIn("signed in", reason)
+
     def test_a_joinable_form_is_not_a_refusal(self):
         self.assertIsNone(capture.join_rejection_reason(
             Page(text="Enter Meeting Info Your Name Join")))
