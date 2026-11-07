@@ -77,6 +77,11 @@ class BrowserChoiceTest(unittest.TestCase):
             self.assertEqual(os.listdir(d), ["prefs.js"])
 
 
+class SessionRestoreTest(unittest.TestCase):
+    def test_firefox_restores_the_session_that_holds_zooms_login(self):
+        self.assertEqual(browser.FIREFOX_PREFS["browser.startup.page"], 3)
+
+
 class AccountTest(unittest.TestCase):
     def test_parse_list_accounts_json(self):
         body = ('["gaia.l.a.r",[["gaia.l.a",1,"Bot","%s",'

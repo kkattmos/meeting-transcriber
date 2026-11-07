@@ -1051,7 +1051,8 @@ Explicit forms:
 ./pipeline.sh --status <run_id>      # per-stage detail, artifacts, last error
 ./pipeline.sh --run-id <run_id>      # resume that one
 ./pipeline.sh --resume-last          # resume the most recent
-./pipeline.sh --resume-all           # resume everything unfinished
+./pipeline.sh --resume-all           # resume everything unfinished (a meeting
+                                     # with no recording is left to --run-id)
 ./pipeline.sh <input> --force        # ignore prior state, start over
 ```
 

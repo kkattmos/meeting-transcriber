@@ -100,6 +100,10 @@ FIREFOX_PREFS = {
     # No interruptions in an unattended kiosk window.
     "browser.shell.checkDefaultBrowser": False,
     "browser.sessionstore.resume_from_crash": False,
+    # Restore the last session: Zoom's login is session cookies, which Firefox
+    # drops at the next start otherwise. Every launch must keep this, or one
+    # run without it loses the login. The restored tab is replaced by goto().
+    "browser.startup.page": 3,
     "browser.startup.homepage_override.mstone": "ignore",
     "browser.aboutwelcome.enabled": False,
     "full-screen-api.warning.timeout": 0,

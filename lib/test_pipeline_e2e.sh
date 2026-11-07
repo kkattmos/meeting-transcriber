@@ -935,6 +935,21 @@ check "stop: stopping a finished run is a no-op" "$rc" "0"
 [ -z "$(state get --run-dir "$RUNS/$srun" --key stopped 2>/dev/null)" ] \
   && ok "stop: a finished run is not marked stopped" || bad "stop: finished run marked stopped"
 
+echo "--- --resume-all never rejoins a meeting whose recording failed"
+touch "$STUB_FAIL_RECORD"
+pipeline "https://meet.google.com/rec-fail-now" --name "No Recording" >/dev/null 2>&1
+check "no recording: the run failed" "$?" "1"
+rm -f "$STUB_FAIL_RECORD"
+nrun="$(latest_run)"
+out=$(pipeline --resume-all 2>&1)
+echo "$out" | grep -q "$nrun: no recording" && ok "no recording: --resume-all says why it skipped" \
+  || bad "no recording: --resume-all did not skip it: $out"
+check "no recording: record not attempted again" \
+  "$(state get --run-dir "$RUNS/$nrun" --key stages.record.attempts)" "1"
+out=$(pipeline --run-id "$nrun" 2>&1); rc=$?
+check "no recording: --run-id still rejoins" "$rc" "0"
+check "no recording: finished by --run-id" "$(state status --run-dir "$RUNS/$nrun" --stage summarize)" "done"
+
 echo "--- A failing mid-stage still reports the other branch"
 touch "$STUB_FAIL_TRANSCRIBE"
 out=$(pipeline "https://www.youtube.com/watch?v=halffail001" 2>&1); rc=$?

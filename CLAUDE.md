@@ -1151,14 +1151,24 @@ were read from Zoom's real page.
 - **A host may require signed-in participants** (seen 2026-11-07): "Sign in to
   join this meeting" instead of the form. The bot has no Zoom account, so it is
   a refusal, not a 10-minute wait. Fix it on the host's side or sign a Zoom
-  account into the bot's profile by hand; a signed-in join is untested.
+  account into the bot's profile by hand. **Zoom's login is session cookies**
+  (2026-11-07), absent from `cookies.sqlite` and alive only in Firefox's
+  sessionstore, so `FIREFOX_PREFS` carries `browser.startup.page=3`. Measured on
+  a scratch profile with a local session cookie: it survives every later driven
+  launch that keeps the pref, one launch without it loses it, and only one tab
+  comes back. `first_time_login.sh`'s account check is such a launch through
+  `open_page()`, which is what ate the first sign-ins. Live 2026-11-07: joined
+  a signed-in-only meeting. Known cost, not fixed: the restored window stayed
+  1366x768 in the 1920x1080 recording, the rest black.
 - A browser closed without "Leave Meeting" stays in the host's list until Zoom
   times it out.
 - **A meeting link is never auto-resumed** (2026-11-06, the operator's choice;
   Meet and Zoom alike, the rule `meet.new` already had). A personal room's link
   repeats, and an unfinished run on it made the next Start transcribe the old
-  recording instead of joining. `--run-id`, `--resume-all` and the UI's Resume
-  still finish the old run. A link being recorded right now (live `run.lock`
+  recording instead of joining. `--run-id` and the UI's Resume still finish the old run, and `--resume-all`
+  too if it has its recording: one with none is skipped (2026-11-07), because
+  re-running `record` puts the bot back in the call and takes the one browser
+  profile from whatever is recording now. A link being recorded right now (live `run.lock`
   owner and a `record.pid`) is refused, `bad` in the dry run, because that lock
   was the only thing stopping a second bot; a run past its recording blocks
   nothing. The web page has a "Bot's name in the meeting" field (`display_name`).
@@ -2765,7 +2775,8 @@ and confirm with the user first — they're deliberate trade-offs, not laziness.
   stays written against the Playwright page API; extend the adapter rather
   than forking the Meet/Zoom logic per browser.
 - **Firefox gets its profile as `-profile <dir>`**, never `Options.profile`
-  (which copies it and loses every sign-in).
+  (which copies it and loses every sign-in), and **every launch keeps
+  `browser.startup.page=3`**: one without it loses Zoom's login.
 - **The PC's real camera and microphone never reach the browser.** Camera
   refused; microphone blocked, or on a Zoom call the one silent source named by
   `media.audio_loopback_dev` (see "Zoom on the web client"). Dropping this on a PC
@@ -3177,8 +3188,9 @@ and confirm with the user first — they're deliberate trade-offs, not laziness.
 - **Features go to `debian13` first, then are merged into the deployment
   branches**, which keep only their layer. Don't develop a feature on a
   deployment branch.
-- **No meeting link is ever auto-resumed** (meet.new or a Meet/Zoom URL), a
-  link being recorded is refused, and a hosted call is never ended on an
+- **No meeting link is ever auto-resumed** (meet.new or a Meet/Zoom URL),
+  `--resume-all` never rejoins a meeting with no recording, a link being
+  recorded is refused, and a hosted call is never ended on an
   unreadable participant count.
 - **Captions are never taken from a YouTube machine translation.** Spoken
   language first; another language only as the announced last resort.
@@ -3226,9 +3238,9 @@ without API keys or network, against temp directories
 | `screen/test_extract_frames.py` | frames on change: settle, a transient change, blanks, the motion cap, the safety net, the last sample, the shared distance; the PPM reader; real ffmpeg (black lead-in skipped, audio-only empty, retired settings named) | 19 |
 | `screen/test_capture_host.py` | hosting a created Meet: the wait for the first participant, ending when empty, an unreadable count, 1:1 not idle, the guest path unchanged; which tile menu is the bot's own, minimising only with company | 19 |
 | `screen/test_capture_zoom.py` | Zoom on a fake page: a `?pwd=` link kept, joining muted, an empty passcode box never joined, the passcode form, the bot check and the sign-in requirement as refusals, the form's footer not a call, the two-click leave and its verdict | 13 |
-| `screen/test_browser.py` | browser choice and aliases, per-browser profiles, no real camera/mic, sandbox only as root, Firefox stale locks, ListAccounts parsing (signed out vs unknown), verdicts, gmail normalisation, `authuser`, the account not hardcoded, capture's account gate, the silent microphone only with a named device | 19 |
+| `screen/test_browser.py` | browser choice and aliases, per-browser profiles, no real camera/mic, sandbox only as root, Firefox stale locks, ListAccounts parsing (signed out vs unknown), verdicts, gmail normalisation, `authuser`, the account not hardcoded, capture's account gate, the silent microphone only with a named device | 20 |
 | `test_trigger_server.py` | the web UI's API against a stub pipeline: body → argv, token, `/api/check` = `--dry-run`, every refused line reported (`bad`/`badarg`/`extra`, an `extra` failing the form), run/log path refusal, summary language/font/instructions, the options, record media / summary source, an `.env` edit reaching the next run and the form without a restart, the `.env` parser, no pm2 Node IPC variables in a child, the combine switch / tags / Drive arguments, run history (sizes, tags, cache removal marking stages `cleaned`, clear; a busy run and a live set's member refused; bulk clear with members), the tmp cache, Drive status, a resume naming a Drive folder | 20 |
-| `lib/test_pipeline_e2e.sh` | full orchestration with stubbed stages, output dirs, PDF/markdown toggles, `--resources`, the combine run (members skip summarize, parts.json in input order, resume, `--force` re-extraction, failed member, `--resume-all`, the frame sweep), the Kaltura DAG, the `--clip` DAG and run-id separation, the per-input `#t=` suffix, a summarize paused on the usage window (exit 75, `PAUSED`, `--resume-all` skipping until the reset, then finishing), the post-summary media sweep (download and clip gone, recording and local input kept, `cleaned` stages, `KEEP_FRAMES=1`, re-download on `--force` / combine `--force` / a swept clip, no re-download on a finished `--run-id`), options without values, `--help` complete, binary `--resources`/`--from-file` refused, a frontmatter reference, `--dry-run` (plan lines, creates nothing, every unusable input reported as `bad`/`badarg`/`extra` and exit 1, a legacy name still passing), `--new-meet` / `meet.new` (link stored and cited, never auto-resumed, clip refused), a meeting detached into the background (returns at once, names its log and run, finishes on its own; `--foreground`, `--dry-run` and non-meeting inputs stay attached), per-run summary language/font/instructions (refusals, storage, export to summarize, replaced on a resume without touching resources), voice only per source (no frames stage, no YouTube download, Kaltura still fetched, `--no-frames`), audio-only meetings (.m4a, RECORD_MEDIA to the recorder, stored voice), refusals, `.env` defaults, a resume switching frames back on, a voice-only `--combine`, `--source-url` (stored, cited, refused for http / non-files / several inputs, a dry-run `bad` line), Stop on a summarizing run (`kill_meeting.sh --run-id` terminates it, `STOPPED`, `--resume-all` skips it, `--run-id` finishes it and clears the mark), a YouTube download refused with a 403 and re-run (served, given up, a non-transient failure not retried), `--combine` without a path (default places, resumed onto the same files, last on the line in a dry run), the Drive upload (folder id from a link, the title as the name, the link stored, not repeated, renamed on `--run-id` without re-summarizing, a failure failing only `upload` and retried, refusals, only the combined PDF), tags (stored, split, on members too) | 520 |
+| `lib/test_pipeline_e2e.sh` | full orchestration with stubbed stages, output dirs, PDF/markdown toggles, `--resources`, the combine run (members skip summarize, parts.json in input order, resume, `--force` re-extraction, failed member, `--resume-all`, the frame sweep), the Kaltura DAG, the `--clip` DAG and run-id separation, the per-input `#t=` suffix, a summarize paused on the usage window (exit 75, `PAUSED`, `--resume-all` skipping until the reset, then finishing), the post-summary media sweep (download and clip gone, recording and local input kept, `cleaned` stages, `KEEP_FRAMES=1`, re-download on `--force` / combine `--force` / a swept clip, no re-download on a finished `--run-id`), options without values, `--help` complete, binary `--resources`/`--from-file` refused, a frontmatter reference, `--dry-run` (plan lines, creates nothing, every unusable input reported as `bad`/`badarg`/`extra` and exit 1, a legacy name still passing), `--new-meet` / `meet.new` (link stored and cited, never auto-resumed, clip refused), a meeting detached into the background (returns at once, names its log and run, finishes on its own; `--foreground`, `--dry-run` and non-meeting inputs stay attached), per-run summary language/font/instructions (refusals, storage, export to summarize, replaced on a resume without touching resources), voice only per source (no frames stage, no YouTube download, Kaltura still fetched, `--no-frames`), audio-only meetings (.m4a, RECORD_MEDIA to the recorder, stored voice), refusals, `.env` defaults, a resume switching frames back on, a voice-only `--combine`, `--source-url` (stored, cited, refused for http / non-files / several inputs, a dry-run `bad` line), Stop on a summarizing run (`kill_meeting.sh --run-id` terminates it, `STOPPED`, `--resume-all` skips it, `--run-id` finishes it and clears the mark), a YouTube download refused with a 403 and re-run (served, given up, a non-transient failure not retried), `--combine` without a path (default places, resumed onto the same files, last on the line in a dry run), the Drive upload (folder id from a link, the title as the name, the link stored, not repeated, renamed on `--run-id` without re-summarizing, a failure failing only `upload` and retried, refusals, only the combined PDF), tags (stored, split, on members too), a meeting with no recording not rejoined by `--resume-all` | 535 |
 | `lib/test_media_e2e.sh` | real MP4 + real SDKs against local stub servers, the real llm_client against a stub `claude` binary (single run and `--parts`), the usage ledger landing in state.json, a hit window waited out then retried against the stub (`rate-limited-once`), a pause past the cap (exit 75, reset time recorded, Gemini untouched), and a real ffmpeg clip probed for duration and rebased timestamps, YouTube captions through a stub yt-dlp first (the API never asked when it succeeds), youtube-transcript.io when yt-dlp fails or finds no track, the other-language-labelled track as last resort, `YT_AUTOCAPTIONS=0`, both down = exit 1, `--no-frames` sending no image and the no-frames note, an audio file's empty manifest summarized | 141 |
 | `verify_e2e.sh --browser-smoke` | the real browser (Firefox ESR or Chrome) under Xvfb, recorded and measured for black edges | 6 |
 

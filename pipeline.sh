@@ -823,6 +823,15 @@ elif [ "$RESUME_ALL" -eq 1 ]; then
       STOPPED_SKIPPED=$((STOPPED_SKIPPED + 1))
       continue
     fi
+    # A meeting with no recording has nothing to finish. Re-running record
+    # would send the bot back into the call, and it would take the one browser
+    # profile from whatever is recording now. --run-id still does that.
+    if [ "$(rs get --run-dir "${run_dir%/}" --key input_type 2>/dev/null || true)" = "meeting" ] \
+       && [ "$(rs status --run-dir "${run_dir%/}" --stage record)" != "done" ]; then
+      echo "==> $(basename "${run_dir%/}"): no recording, not rejoining the call — resume it with --run-id"
+      STOPPED_SKIPPED=$((STOPPED_SKIPPED + 1))
+      continue
+    fi
     # A member of a --combine set never summarizes on its own: its combine
     # run does, and that run is picked up by this same loop. Resuming the
     # member here would bill an individual summary nobody asked for.
@@ -837,7 +846,7 @@ elif [ "$RESUME_ALL" -eq 1 ]; then
     if [ "$PAUSED_SKIPPED" -gt 0 ]; then
       echo "==> Nothing to resume yet: $PAUSED_SKIPPED run(s) are waiting for the Claude usage window."
     elif [ "$STOPPED_SKIPPED" -gt 0 ]; then
-      echo "==> Nothing to resume: $STOPPED_SKIPPED stopped run(s) wait for --run-id."
+      echo "==> Nothing to resume: $STOPPED_SKIPPED run(s) wait for --run-id."
     else
       echo "==> Nothing to resume: every run has finished summarizing."
     fi
@@ -933,7 +942,8 @@ else
     # explicitly with --run-id.
     # Nor for any meeting link: a personal room's link is the same every week,
     # and a stopped or failed run would otherwise stop the bot joining the next
-    # call. --run-id, --resume-all and the UI's Resume finish the old one.
+    # call. --run-id and the UI's Resume finish the old one, and --resume-all
+    # does too once it has its recording.
     existing=""
     if [ "$FORCE" -eq 0 ] && [ "$input" != "$NEW_MEET_INPUT" ]; then
       existing="$(rs find --root "$RUNS_DIR" --input "$input" --clip "$this_clip_label" --incomplete 2>/dev/null || true)"
