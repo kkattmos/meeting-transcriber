@@ -1,18 +1,18 @@
 #!/bin/bash
-# One-time setup for the meeting recording + transcription bot on a server VM:
-# Ubuntu Server (22.04 / 24.04 LTS) on Proxmox (KVM VM or LXC container), run as root, state under /opt/meeting-bot, real Google
-# Chrome, systemd units.
+# One-time setup for the meeting recording + transcription bot on a server:
+# Ubuntu Server 26.04 LTS, run as root, state under /opt/meeting-bot, Firefox
+# ESR, systemd units.
 #
 # This is the `deprecated_proxmox_ubuntu` branch. The same code runs on a desktop PC as a
-# normal user with Firefox ESR and pm2 on the `debian13` branch; only the
+# normal user with pm2 on the `debian13` branch; only the
 # deployment (this script, the units, .env.example's paths, webui.sh) differs.
 #
 #   sudo -H ./setup.sh [flags]
 #
 # Idempotent: re-running is safe and cheap. Flags:
-#   --no-chrome          skip Chrome + the browser drivers (stages 2 and 3 only)
-#   --with-firefox       also install Firefox ESR + geckodriver
-#                        (MEETING_BROWSER=firefox-esr; Chrome stays the default)
+#   --no-browser         skip the browser + its drivers (stages 2 and 3 only)
+#   --with-chrome        also install google-chrome-stable
+#                        (MEETING_BROWSER=chrome; Firefox ESR stays the default)
 #   --with-libreoffice   also install LibreOffice, so .pptx slides passed via
 #                        --resources can be rendered into the PDF (~700MB)
 #   --with-trigger       install and enable the web UI (meeting-bot-trigger.service)
@@ -22,8 +22,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-INSTALL_CHROME=1
-INSTALL_FIREFOX=0
+INSTALL_CHROME=0
+INSTALL_FIREFOX=1
 INSTALL_LIBREOFFICE=0
 INSTALL_TRIGGER=0
 INSTALL_RESUME_TIMER=0
@@ -31,12 +31,12 @@ DISTRO_NAME="Ubuntu"
 
 for arg in "$@"; do
   case "$arg" in
-    --no-chrome)         INSTALL_CHROME=0 ;;
-    --with-firefox)      INSTALL_FIREFOX=1 ;;
+    --no-browser)        INSTALL_FIREFOX=0; INSTALL_CHROME=0 ;;
+    --with-chrome)       INSTALL_CHROME=1 ;;
     --with-libreoffice)  INSTALL_LIBREOFFICE=1 ;;
     --with-trigger)      INSTALL_TRIGGER=1 ;;
     --with-resume-timer) INSTALL_RESUME_TIMER=1 ;;
-    -h|--help)           sed -n '2,22p' "$0"; exit 0 ;;
+    -h|--help)           sed -n '2,23p' "$0"; exit 0 ;;
     *) echo "Unknown flag: $arg (try --help)" >&2; exit 1 ;;
   esac
 done
@@ -99,7 +99,7 @@ if [ "$INSTALL_LIBREOFFICE" -eq 1 ]; then
 fi
 
 if [ "$INSTALL_CHROME" -eq 1 ]; then
-  echo "==> Installing real Google Chrome (the default MEETING_BROWSER here)"
+  echo "==> Installing real Google Chrome (MEETING_BROWSER=chrome)"
   # NOT chromium. Google's sign-in flow blocks unbranded Chromium builds with
   # "This browser or app may not be secure". See CLAUDE.md.
   if [ ! -f /usr/share/keyrings/google-chrome.gpg ]; then
@@ -115,7 +115,7 @@ if [ "$INSTALL_CHROME" -eq 1 ]; then
 fi
 
 if [ "$INSTALL_FIREFOX" -eq 1 ]; then
-  echo "==> Installing Firefox ESR (MEETING_BROWSER=firefox-esr)"
+  echo "==> Installing Firefox ESR (the default MEETING_BROWSER)"
   # Ubuntu ships Firefox as a snap, which cannot be driven with its own
   # profile here; the Mozilla team PPA carries a real firefox-esr .deb.
   apt-get install -y --no-install-recommends software-properties-common
@@ -245,7 +245,7 @@ echo ""
 echo "==> Done."
 echo "Next steps:"
 echo "  1. Edit .env: BOT_GOOGLE_ACCOUNT, your API keys, and the five output directories."
-echo "  2. ./first_time_login.sh --novnc   — sign the bot's Chrome profile in, over noVNC."
+echo "  2. ./first_time_login.sh --novnc   — sign the bot's browser profile in, over noVNC."
 echo "  3. ./pipeline.sh <url-or-file>     — a Meet/Zoom link records in the background."
 echo "  4. ./webui.sh on                   — the web UI (systemd; --with-trigger also starts it at boot)."
 echo ""

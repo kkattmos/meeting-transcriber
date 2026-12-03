@@ -77,6 +77,25 @@ class BrowserChoiceTest(unittest.TestCase):
             self.assertEqual(os.listdir(d), ["prefs.js"])
 
 
+class SessionRestoreTest(unittest.TestCase):
+    def test_firefox_restores_the_session_that_holds_zooms_login(self):
+        self.assertEqual(browser.FIREFOX_PREFS["browser.startup.page"], 3)
+
+    def _open(self, headless):
+        driver = mock.MagicMock()
+        with mock.patch("selenium.webdriver.Firefox", return_value=driver), \
+                mock.patch.object(browser, "browser_binary", return_value="/bin/true"):
+            with browser._open_firefox("/tmp/profile", headless):
+                pass
+        return driver
+
+    def test_the_restored_window_is_sized_to_the_recording(self):
+        # The restore brings back the last window's size over --width/--height.
+        self.assertEqual(self._open(False).set_window_rect.call_args.kwargs,
+                         {"x": 0, "y": 0, "width": browser._W, "height": browser._H})
+        self._open(True).set_window_rect.assert_not_called()
+
+
 class AccountTest(unittest.TestCase):
     def test_parse_list_accounts_json(self):
         body = ('["gaia.l.a.r",[["gaia.l.a",1,"Bot","%s",'
@@ -143,6 +162,20 @@ class CaptureAccountGateTest(unittest.TestCase):
         self.assertFalse(self._run([], BOT))
         self.assertTrue(self._run(None, BOT))
         self.assertTrue(self._run(None, None))
+
+
+class SilentMicTest(unittest.TestCase):
+    def test_no_device_means_the_mic_stays_blocked(self):
+        self.assertEqual(browser.silent_mic_prefs(""), {})
+        self.assertEqual(browser.FIREFOX_PREFS["permissions.default.microphone"], 2)
+
+    def test_the_mic_is_only_allowed_with_the_one_device_named(self):
+        p = browser.silent_mic_prefs("Monitor of x_mic")
+        self.assertEqual(p["media.audio_loopback_dev"], "Monitor of x_mic")
+        self.assertEqual(p["permissions.default.microphone"], 1)
+        self.assertFalse(p["media.setsinkid.enabled"])
+        self.assertNotIn("media.navigator.permission.disabled", p)
+        self.assertNotIn("permissions.default.camera", p)
 
 
 if __name__ == "__main__":

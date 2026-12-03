@@ -1,9 +1,9 @@
 # meeting-transcriber
 
-A meeting/lecture bot that runs on an **Ubuntu Server VM on Proxmox**
-(22.04 / 24.04 LTS), as root, with its state under `/opt/meeting-bot`. It joins a
+A meeting/lecture bot that runs on an **Ubuntu Server 26.04 LTS** machine,
+as root, with its state under `/opt/meeting-bot`. It joins a
 Google Meet or Zoom call — or creates a new Google Meet and hosts it — in a
-signed-in **Google Chrome** (Firefox ESR is selectable), on a hidden display,
+signed-in **Firefox ESR** (Google Chrome is selectable), on a hidden display,
 records the screen and audio to MP4 **in the background**, transcribes it,
 and writes an AI summary — as Markdown **and as a PDF** — combining the
 transcript with keyframes pulled from the recording. It also works on YouTube
@@ -20,7 +20,7 @@ without the others — and `pipeline.sh` chains them.
 - Architectural decisions and the reasons behind them live in `CLAUDE.md`.
 
 > **Other versions.** This is the `deprecated_proxmox_ubuntu` branch: the
-> server deployment on Ubuntu (the name is historical — it is kept in sync). The same code as a desktop install (your own user, Firefox ESR,
+> server deployment on Ubuntu (the name is historical — it is kept in sync). The same code as a desktop install (your own user,
 > pm2) is on `debian13`, which is where features are developed first; the
 > one-container Docker build is on `docker`; the Alpine host + Debian recorder
 > container is on `main`; the same server deployment on Debian 13 is on
@@ -130,17 +130,17 @@ $MEETING_BOT_ROOT/                      the pipeline's own bookkeeping (~/.local
 
 ---
 
-## Running on an Ubuntu VM
+## Running on an Ubuntu server
 
 This branch is the server deployment, on Ubuntu, of the code on `debian13` — the
 features are identical; only how it is installed and run differs:
 
-| | This VM (`deprecated_proxmox_ubuntu`) | Desktop PC (`debian13`) |
+| | This server (`deprecated_proxmox_ubuntu`) | Desktop PC (`debian13`) |
 |---|---|---|
 | User | **root** | your own account |
 | Bot state | **`/opt/meeting-bot`** | `~/.local/share/meeting-bot` |
-| Python | **`/opt/meeting-bot-venv`**, built by uv on a uv-managed Python 3.13 (Ubuntu's own is older) | `.venv` in the repo |
-| Browser | **google-chrome-stable** via Playwright; Firefox ESR selectable (`--with-firefox`, from the Mozilla team PPA — Ubuntu's own Firefox is a snap) | Firefox ESR; Chrome selectable |
+| Python | **`/opt/meeting-bot-venv`**, built by uv on a uv-managed Python 3.13 (Ubuntu's own is 3.14; the pins are for 3.13) | `.venv` in the repo |
+| Browser | Firefox ESR, from the Mozilla team PPA (Ubuntu's own Firefox is a snap); Chrome selectable (`--with-chrome`) | Firefox ESR; Chrome selectable |
 | Audio | the **PulseAudio daemon**, started on demand | the desktop's PipeWire |
 | Sign-in | **noVNC** (`./first_time_login.sh --novnc`) | a window on the desktop |
 | Services | **systemd**: `meeting-bot-trigger.service` + `meeting-bot-resume.timer`, on at boot once enabled | pm2, off at boot |
@@ -153,8 +153,7 @@ the browser is pointed at that sink with `PULSE_SINK`.
 
 ## Install
 
-Target: Ubuntu Server 22.04 or 24.04 LTS, as root, on a Proxmox KVM VM or LXC container
-(4 vCPU / 8GB is enough for one recording at a time — see `CLAUDE.md` for the
+Target: Ubuntu Server 26.04 LTS, as root (4 vCPU / 8GB is enough for one recording at a time — see `CLAUDE.md` for the
 measured capacity).
 
 ```bash
@@ -163,15 +162,15 @@ sudo -H ./setup.sh --with-trigger --with-resume-timer
 
 One step, as root. It installs the apt packages — ffmpeg, Xvfb, PulseAudio,
 x11vnc/noVNC, poppler, Pango for the PDF renderer, Thai fonts and the Thai
-locale — real **google-chrome-stable** from Google's repository, **uv** and
+locale — **Firefox ESR** (Mozilla team PPA) and **geckodriver**, **uv** and
 the hash-pinned venv at `/opt/meeting-bot-venv`, **yt-dlp** and **deno** (its
 JavaScript runtime for YouTube) in `/usr/local/bin`, the vendored Bai Jamjuree
 and Sarabun fonts, and a `.env` from `.env.example` with a fresh
 `MEETING_BOT_TOKEN`. `--with-trigger` installs and starts the web UI as a
 systemd service, `--with-resume-timer` the 15-minute resume timer; both start
-at boot. Other flags: `--no-chrome` (a box that only transcribes and
-summarizes), `--with-firefox` (Firefox ESR + geckodriver, for
-`MEETING_BROWSER=firefox-esr`), `--with-libreoffice` (render `.pptx` slides
+at boot. Other flags: `--no-browser` (a box that only transcribes and
+summarizes), `--with-chrome` (google-chrome-stable, for
+`MEETING_BROWSER=chrome`; Zoom refuses it as an automated bot), `--with-libreoffice` (render `.pptx` slides
 into the PDF, ~700MB).
 
 **Python dependencies are pinned.** `requirements.txt` (and
@@ -190,7 +189,7 @@ uv pip compile --generate-hashes --python-version 3.13 --python-platform x86_64-
 Wherever the rest of this README says `.venv/bin/python3`, use
 `/opt/meeting-bot-venv/bin/python3`; wherever it says `~/.local/bin/claude`,
 use `/root/.local/bin/claude`; and `./first_time_login.sh` needs `--novnc`
-(the VM has no screen).
+(the server has no screen).
 
 ### Sign the summarizer in
 
@@ -662,6 +661,10 @@ Every `--new-meet` is a new call: it is never auto-resumed into an earlier run
 (re-running the command creates another meeting). A run whose *recording*
 finished but whose summary failed resumes with `--run-id` as usual.
 
+A Meet or Zoom link always joins too, even when an older run on that link was
+stopped or failed: finish that one with `--run-id` or the UI's Resume. A link
+being recorded right now is refused, so a second click can't send a second bot.
+
 If the profile isn't signed in as `BOT_GOOGLE_ACCOUNT`, the run fails in
 seconds and says so — run `first_time_login.sh`.
 
@@ -1042,7 +1045,8 @@ Explicit forms:
 ./pipeline.sh --status <run_id>      # per-stage detail, artifacts, last error
 ./pipeline.sh --run-id <run_id>      # resume that one
 ./pipeline.sh --resume-last          # resume the most recent
-./pipeline.sh --resume-all           # resume everything unfinished
+./pipeline.sh --resume-all           # resume everything unfinished (a meeting
+                                     # with no recording is left to --run-id)
 ./pipeline.sh <input> --force        # ignore prior state, start over
 ```
 

@@ -116,15 +116,17 @@ only its deployment layer on top. Its name is historical: it was the
 July 2026 Ubuntu build, with a history unrelated to `debian13`'s; on
 2026-11-02 its tree was replaced by `debian13`'s (recorded as a merge, so
 later syncs are ordinary merges) plus the layer below. It is the same layer
-as `debian13-in-proxmox` with Ubuntu's differences: Python 3.13 is
-uv-managed (Ubuntu's is older; the lockfiles are compiled for 3.13), and
-`--with-firefox` takes firefox-esr from the Mozilla team PPA (Ubuntu's
-Firefox is a snap). Synced 2026-11-02 (everything up to the
-Drive upload / run history / drama prompt / combine switch). The layer:
+as `debian13-in-proxmox` with Ubuntu's differences. Target: **Ubuntu Server
+26.04 LTS** (not necessarily Proxmox), as root (the operator, 2026-12-03).
+Python 3.13 is uv-managed (Ubuntu ships 3.14; the lockfiles are compiled for
+3.13). **Firefox ESR is the default** (operator's choice 2026-12-03: Zoom
+refuses Chrome), from the Mozilla team PPA (Ubuntu's Firefox is a snap).
+Synced 2026-12-03 (up to the Zoom web client and Meet waiting-room fixes).
+The layer:
 
 - `setup.sh` — one root step: apt (incl. the **PulseAudio daemon** — a server
-  has no PipeWire; `lib/xsession.sh` starts it on demand), real
-  google-chrome-stable, uv venv at `/opt/meeting-bot-venv`, yt-dlp + deno in
+  has no PipeWire; `lib/xsession.sh` starts it on demand), firefox-esr +
+  geckodriver (`--with-chrome` adds Chrome, `--no-browser` skips both), uv venv at `/opt/meeting-bot-venv`, yt-dlp + deno in
   `/usr/local/bin`, fonts in `/usr/local/share/fonts/meeting-bot`, `.env`,
   and `--with-trigger` / `--with-resume-timer` install the units.
 - `meeting-bot-trigger.service` (runs `web/serve.sh`, `KillMode=process` so
@@ -136,13 +138,13 @@ Drive upload / run history / drama prompt / combine switch). The layer:
 - `webui.sh` — the same commands, driving systemd; `on` **enables at boot**
   (a server has nobody to switch it on), unlike the desktop's pm2.
 - `.env.example` / `source_env.sh` defaults: `/opt/meeting-bot`,
-  `/opt/meeting-bot-venv`, `MEETING_BROWSER=chrome`,
+  `/opt/meeting-bot-venv`, `MEETING_BROWSER=firefox-esr`,
   `CLAUDE_CLI_BIN=/root/.local/bin/claude`.
 - README's intro, install and web UI notes.
 
-Everything below that talks about "the PC", `~/.local`, pm2 or Firefox as
-the default describes `debian13`; the code paths are the same here (Chrome
-gets `--no-sandbox` because it runs as root — `browser._open_chrome`). When
+Everything below that talks about "the PC", `~/.local` or pm2 describes
+`debian13`; the code paths are the same here (Chrome, if selected, gets
+`--no-sandbox` because it runs as root — `browser._open_chrome`). When
 syncing again: merge `debian13`, keep these files, re-run the suites.
 
 ## Running on a PC (2026-09-29)
@@ -364,6 +366,13 @@ Settled with the operator after reading a real recording:
   the recording and a 5-minute back-off in front of the first guest. Now it
   waits for a count ≥ 2 (or, if the count is unreadable, tries from the 4th
   poll on), and a count rising to 2 lifts the back-off (`self_tile_retry_now`).
+- **Meet's waiting room is not the call** (2026-11-08, `meeting_20261108_
+  200006`): it now shows the whole toolbar, hang-up button included, under
+  "โปรดรอจนกว่าผู้จัดการประชุมจะนำคุณเข้าร่วม". `is_admitted` saw "Leave" and the
+  bot recorded 10 silent minutes of it until Meet said nobody answered. Now a
+  Leave button counts only without a `WAITING_ROOM_PHRASES` line on the page
+  (whole phrases: the in-call poll reads the body, and a chat line must not
+  end a real call). The unused `is_waiting_for_admission` is gone.
 - **Notices and the People panel are closed every poll** (`dismiss_notices`,
   exact labels "รับทราบ"/"Got it"/"ปิด"/"Close"; `click_now` never waits, so
   it is cheap to repeat). Admitting someone opens the panel; it is closed
@@ -1044,7 +1053,8 @@ Non-obvious details:
 ### Resume semantics
 
 - Re-running the same command **resumes by default**: `runstate.py find` looks
-  for a run with the same `input` whose `summarize` isn't done.
+  for a run with the same `input` whose `summarize` isn't done Meeting links
+  are the exception: they always join (see "Zoom on the web client").
 - A stage counts as done only if **every artifact it recorded still exists**.
   A state file that disagrees with the filesystem is worse than none. The
   one exception is a stage marked `cleaned` (frames after a sweep): it stays
@@ -1140,6 +1150,84 @@ first participant, then end the call for everyone when it empties**.
   a live call. The end-for-everyone Thai labels are still unverified.
   Workaround meanwhile: join as the bot account from another browser and set
   Host controls → Meeting access → Open (per meeting; only the host can).
+
+### Zoom on the web client (2026-11-06, live on Firefox ESR)
+
+First live Zoom calls, with the operator hosting. Selectors and labels below
+were read from Zoom's real page.
+
+- **The form:** `/j/<id>` → `app.zoom.us/wc/<id>/join`. `#input-for-pwd` is a
+  plain text input *before* `#input-for-name`, so "first text input" typed the
+  bot's name into the passcode box ("Incorrect Password"). `_ZOOM_FORM_JS` finds
+  each by its label and overwrites the remembered name. A `?pwd=` link shows no
+  passcode box. There is no passcode option (the operator's choice: the link
+  carries it); a box left empty is a refusal, so a bare link fails at once.
+- **`is_admitted` matches exactly.** "End" as a substring matched the form's
+  footer "Send Report", and the bot filmed the form as the meeting.
+- **Leaving takes two clicks:** toolbar "Leave", then the popup's exact
+  "Leave Meeting" (a substring match hits the toolbar and shuts the popup).
+  Verified live. `LEAVE_VERIFY_SECONDS` stays under kill_meeting.sh's 25s grace.
+- **Zoom gets a silent microphone; Meet stays blocked.** With the browser
+  blocking the mic, Zoom lists the bot as "computer audio unmuted", draws
+  `SvgAudioMuteDisallowed`, names the button just `audio`, and its Mute does
+  nothing. The operator chose (2026-11-06) to give it something to mute:
+  `xsession_silent_mic_start` loads a PipeWire source (`media.class=
+  Audio/Source/Virtual`) and `browser.silent_mic_prefs` allows the mic with
+  `media.audio_loopback_dev` naming that one device. Verified: the real mic
+  is not even listed, peak 0, camera still denied, and a missing device is
+  `NotFoundError`, never a fallback. Without a confirmed device the env var is
+  unset and the mic stays blocked. `join_zoom` clicks the preview's exact
+  "Mute" before Join; in the call the button reads "unmute my microphone".
+  A plain null sink would also be a speaker, so it is a pure source.
+  (`module-null-source` does not exist on pipewire-pulse.)
+  **`media.setsinkid.enabled=false` goes with it.** With a working mic Zoom
+  chose a speaker itself: one of its two streams carried `target.object =
+  alsa_output…`, so the call played on the PC's speakers, the recording sink sat
+  at -91 dB, and pinaudio moved it back every 10s to no effect.
+  **The black share came from the blocked mic too** (seen live 2026-11-06: with
+  the silent mic the "Oops" banner went and a shared video rendered sharp), so
+  the block can't simply come back on Zoom.
+  Firefox's prefs.js can keep `permissions.default.microphone=1` for the
+  undriven sign-in window after a Zoom run; the loopback pref is reset each run.
+- **Chrome is refused by Zoom** on the same link: "Automated bots aren't allowed
+  to join this meeting" + reCAPTCHA + "Sign in to join". The bot reports it as a
+  refusal; do not try to get past it. The bot's Firefox profile carries a
+  remembered Zoom name and avatar, which may be why it passes.
+- **A host may require signed-in participants** (seen 2026-11-07): "Sign in to
+  join this meeting" instead of the form. The bot has no Zoom account, so it is
+  a refusal, not a 10-minute wait. Fix it on the host's side or sign a Zoom
+  account into the bot's profile by hand. **Zoom's login is session cookies**
+  (2026-11-07), absent from `cookies.sqlite` and alive only in Firefox's
+  sessionstore, so `FIREFOX_PREFS` carries `browser.startup.page=3`. Measured on
+  a scratch profile with a local session cookie: it survives every later driven
+  launch that keeps the pref, one launch without it loses it, and only one tab
+  comes back. `first_time_login.sh`'s account check is such a launch through
+  `open_page()`, which is what ate the first sign-ins. Live 2026-11-07: joined
+  a signed-in-only meeting. The restored window keeps its old size (1366x768)
+  over `--width/--height` — Meet too: the rest of the recording was black
+  (2026-11-15). `_open_firefox` now `set_window_rect`s it to `RECORD_GEOMETRY`
+  after launch (Xvfb has no window manager to refuse); reproduced and fixed on
+  a scratch profile.
+- A browser closed without "Leave Meeting" stays in the host's list until Zoom
+  times it out.
+- **A meeting link is never auto-resumed** (2026-11-06, the operator's choice;
+  Meet and Zoom alike, the rule `meet.new` already had). A personal room's link
+  repeats, and an unfinished run on it made the next Start transcribe the old
+  recording instead of joining. `--run-id` and the UI's Resume still finish the old run, and `--resume-all`
+  too if it has its recording: one with none is skipped (2026-11-07), because
+  re-running `record` puts the bot back in the call and takes the one browser
+  profile from whatever is recording now. A link being recorded right now (live `run.lock`
+  owner and a `record.pid`) is refused, `bad` in the dry run, because that lock
+  was the only thing stopping a second bot; a run past its recording blocks
+  nothing. The web page has a "Bot's name in the meeting" field (`display_name`).
+- **Notices** ("Got it", the banner's lower-case "close") are clicked on every
+  poll (`click_now`). Not yet seen working live; the camera banner may return.
+- **Live result, 2026-11-06** (`zoom_e2e_audio_*`, 245s, a shared video with
+  sound): joined by `?pwd=` under the given name, muted in the host's list,
+  share rendered and moving, left cleanly, then transcribe, frames, summary and
+  PDF all done. One earlier leave, with a shared video playing, clicked "Leave"
+  but not "Leave Meeting" and was forced down; cause unknown, not repeated.
+  The stored source and the document's link line keep `?pwd=`.
 
 ### Stage 2 — Transcribe (`transcribe/transcribe.sh`)
 
@@ -2735,10 +2823,11 @@ and confirm with the user first — they're deliberate trade-offs, not laziness.
   stays written against the Playwright page API; extend the adapter rather
   than forking the Meet/Zoom logic per browser.
 - **Firefox gets its profile as `-profile <dir>`**, never `Options.profile`
-  (which copies it and loses every sign-in).
+  (which copies it and loses every sign-in), and **every launch keeps
+  `browser.startup.page=3`**: one without it loses Zoom's login.
 - **The PC's real camera and microphone never reach the browser.** Camera
-  refused / fake black device; microphone = the run's silent `<sink>_mic`
-  monitor (`PULSE_SOURCE`) or a silent fake file. Dropping this on a PC
+  refused; microphone blocked, or on a Zoom call the one silent source named by
+  `media.audio_loopback_dev` (see "Zoom on the web client"). Dropping this on a PC
   broadcasts the operator's room when a mute click misses.
 - **`GDK_BACKEND=x11` and no `WAYLAND_DISPLAY` wherever the browser goes to
   Xvfb.** On a Wayland session the browser otherwise fails to open the
@@ -2773,8 +2862,9 @@ and confirm with the user first — they're deliberate trade-offs, not laziness.
   run use `.env` as it was when the UI started, silently.
 - **pm2 never starts anything at boot.** No `pm2 startup`, no `pm2 save` in
   any script. The operator asked for the web UI to be off by default.
-- **The bot's mic and camera stay blocked at the browser**, and mute_av
-  never clicks an "already off" label. See "What the recording shows".
+- **The bot's mic and camera stay blocked at the browser**, except Zoom's one
+  silent source (the operator's decision, 2026-11-06), and mute_av never clicks
+  an "already off" label. See "What the recording shows".
 - **Silence is measured by duration, not peak**, before any AssemblyAI upload.
 - **The bot's audio client is never called "Firefox"** (PULSE_PROP_OVERRIDE
   in record_screen.sh), and lib/pinaudio.py keeps it on the recording sink.
@@ -3146,8 +3236,10 @@ and confirm with the user first — they're deliberate trade-offs, not laziness.
 - **Features go to `debian13` first, then are merged into the deployment
   branches**, which keep only their layer. Don't develop a feature on a
   deployment branch.
-- **A meet.new run is never auto-resumed**, and a hosted call is never ended
-  on an unreadable participant count.
+- **No meeting link is ever auto-resumed** (meet.new or a Meet/Zoom URL),
+  `--resume-all` never rejoins a meeting with no recording, a link being
+  recorded is refused, and a hosted call is never ended on an
+  unreadable participant count.
 - **Captions are never taken from a YouTube machine translation.** Spoken
   language first; another language only as the announced last resort.
 - **Of several `-orig` tracks, the original audio's wins** — never the
@@ -3193,9 +3285,10 @@ without API keys or network, against temp directories
 | `transcribe/test_yt_autocaptions.py` | yt-dlp captions: track choice (never a translation; `auto` prefers an upload in the spoken language), json3, the CLI against a stub yt-dlp, an auto-dubbed video's original audio over the dub | 15 |
 | `screen/test_extract_frames.py` | frames on change: settle, a transient change, blanks, the motion cap, the safety net, the last sample, the shared distance; the PPM reader; real ffmpeg (black lead-in skipped, audio-only empty, retired settings named) | 19 |
 | `screen/test_capture_host.py` | hosting a created Meet: the wait for the first participant, ending when empty, an unreadable count, 1:1 not idle, the guest path unchanged; which tile menu is the bot's own, minimising only with company | 19 |
-| `screen/test_browser.py` | browser choice and aliases, per-browser profiles, no real camera/mic, sandbox only as root, Firefox stale locks, ListAccounts parsing (signed out vs unknown), verdicts, gmail normalisation, `authuser`, the account not hardcoded, capture's account gate | 16 |
+| `screen/test_capture_zoom.py` | Zoom on a fake page: a `?pwd=` link kept, joining muted, an empty passcode box never joined, the passcode form, the bot check and the sign-in requirement as refusals, the form's footer not a call, the two-click leave and its verdict, Meet's waiting room not taken for the call | 15 |
+| `screen/test_browser.py` | browser choice and aliases, per-browser profiles, no real camera/mic, sandbox only as root, Firefox stale locks, ListAccounts parsing (signed out vs unknown), verdicts, gmail normalisation, `authuser`, the account not hardcoded, capture's account gate, the silent microphone only with a named device, the restored window resized to the recording | 21 |
 | `test_trigger_server.py` | the web UI's API against a stub pipeline: body → argv, token, `/api/check` = `--dry-run`, every refused line reported (`bad`/`badarg`/`extra`, an `extra` failing the form), run/log path refusal, summary language/font/instructions, the options, record media / summary source, an `.env` edit reaching the next run and the form without a restart, the `.env` parser, no pm2 Node IPC variables in a child, the combine switch / tags / Drive arguments, run history (sizes, tags, cache removal marking stages `cleaned`, clear; a busy run and a live set's member refused; bulk clear with members), the tmp cache, Drive status, a resume naming a Drive folder | 20 |
-| `lib/test_pipeline_e2e.sh` | full orchestration with stubbed stages, output dirs, PDF/markdown toggles, `--resources`, the combine run (members skip summarize, parts.json in input order, resume, `--force` re-extraction, failed member, `--resume-all`, the frame sweep), the Kaltura DAG, the `--clip` DAG and run-id separation, the per-input `#t=` suffix, a summarize paused on the usage window (exit 75, `PAUSED`, `--resume-all` skipping until the reset, then finishing), the post-summary media sweep (download and clip gone, recording and local input kept, `cleaned` stages, `KEEP_FRAMES=1`, re-download on `--force` / combine `--force` / a swept clip, no re-download on a finished `--run-id`), options without values, `--help` complete, binary `--resources`/`--from-file` refused, a frontmatter reference, `--dry-run` (plan lines, creates nothing, every unusable input reported as `bad`/`badarg`/`extra` and exit 1, a legacy name still passing), `--new-meet` / `meet.new` (link stored and cited, never auto-resumed, clip refused), a meeting detached into the background (returns at once, names its log and run, finishes on its own; `--foreground`, `--dry-run` and non-meeting inputs stay attached), per-run summary language/font/instructions (refusals, storage, export to summarize, replaced on a resume without touching resources), voice only per source (no frames stage, no YouTube download, Kaltura still fetched, `--no-frames`), audio-only meetings (.m4a, RECORD_MEDIA to the recorder, stored voice), refusals, `.env` defaults, a resume switching frames back on, a voice-only `--combine`, `--source-url` (stored, cited, refused for http / non-files / several inputs, a dry-run `bad` line), Stop on a summarizing run (`kill_meeting.sh --run-id` terminates it, `STOPPED`, `--resume-all` skips it, `--run-id` finishes it and clears the mark), a YouTube download refused with a 403 and re-run (served, given up, a non-transient failure not retried), `--combine` without a path (default places, resumed onto the same files, last on the line in a dry run), the Drive upload (folder id from a link, the title as the name, the link stored, not repeated, renamed on `--run-id` without re-summarizing, a failure failing only `upload` and retried, refusals, only the combined PDF), tags (stored, split, on members too) | 520 |
+| `lib/test_pipeline_e2e.sh` | full orchestration with stubbed stages, output dirs, PDF/markdown toggles, `--resources`, the combine run (members skip summarize, parts.json in input order, resume, `--force` re-extraction, failed member, `--resume-all`, the frame sweep), the Kaltura DAG, the `--clip` DAG and run-id separation, the per-input `#t=` suffix, a summarize paused on the usage window (exit 75, `PAUSED`, `--resume-all` skipping until the reset, then finishing), the post-summary media sweep (download and clip gone, recording and local input kept, `cleaned` stages, `KEEP_FRAMES=1`, re-download on `--force` / combine `--force` / a swept clip, no re-download on a finished `--run-id`), options without values, `--help` complete, binary `--resources`/`--from-file` refused, a frontmatter reference, `--dry-run` (plan lines, creates nothing, every unusable input reported as `bad`/`badarg`/`extra` and exit 1, a legacy name still passing), `--new-meet` / `meet.new` (link stored and cited, never auto-resumed, clip refused), a meeting detached into the background (returns at once, names its log and run, finishes on its own; `--foreground`, `--dry-run` and non-meeting inputs stay attached), per-run summary language/font/instructions (refusals, storage, export to summarize, replaced on a resume without touching resources), voice only per source (no frames stage, no YouTube download, Kaltura still fetched, `--no-frames`), audio-only meetings (.m4a, RECORD_MEDIA to the recorder, stored voice), refusals, `.env` defaults, a resume switching frames back on, a voice-only `--combine`, `--source-url` (stored, cited, refused for http / non-files / several inputs, a dry-run `bad` line), Stop on a summarizing run (`kill_meeting.sh --run-id` terminates it, `STOPPED`, `--resume-all` skips it, `--run-id` finishes it and clears the mark), a YouTube download refused with a 403 and re-run (served, given up, a non-transient failure not retried), `--combine` without a path (default places, resumed onto the same files, last on the line in a dry run), the Drive upload (folder id from a link, the title as the name, the link stored, not repeated, renamed on `--run-id` without re-summarizing, a failure failing only `upload` and retried, refusals, only the combined PDF), tags (stored, split, on members too), a meeting with no recording not rejoined by `--resume-all` | 535 |
 | `lib/test_media_e2e.sh` | real MP4 + real SDKs against local stub servers, the real llm_client against a stub `claude` binary (single run and `--parts`), the usage ledger landing in state.json, a hit window waited out then retried against the stub (`rate-limited-once`), a pause past the cap (exit 75, reset time recorded, Gemini untouched), and a real ffmpeg clip probed for duration and rebased timestamps, YouTube captions through a stub yt-dlp first (the API never asked when it succeeds), youtube-transcript.io when yt-dlp fails or finds no track, the other-language-labelled track as last resort, `YT_AUTOCAPTIONS=0`, both down = exit 1, `--no-frames` sending no image and the no-frames note, an audio file's empty manifest summarized | 141 |
 | `verify_e2e.sh --browser-smoke` | the real browser (Firefox ESR or Chrome) under Xvfb, recorded and measured for black edges | 6 |
 
@@ -3255,8 +3348,8 @@ three to one image block; that is the fixture, not a bug — real slides carry
 text, which is what the texture hash keys on.
 
 **What no test here covers:** the browser actually joining a live Meet/Zoom
-call (Firefox has reached Meet's pre-join page and its refusal page, not a
-call), a
+call in CI (Zoom was checked by hand on 2026-11-06, see "Zoom on the web
+client"; Firefox has reached Meet's pre-join page and its refusal page), a
 real Kaltura tenant's access-control (`./verify_e2e.sh --kaltura` is the live
 check, and needs no key), and
 real AssemblyAI/Claude/Gemini/youtube-transcript.io round-trips — including
@@ -3332,6 +3425,7 @@ own flags, which is everything about stage 1 except the call itself.
 │   ├── browser_smoke.py          <- the same browser, without a meeting
 │   ├── test_browser.py
 │   ├── test_capture_host.py
+│   ├── test_capture_zoom.py
 │   ├── test_extract_frames.py
 │   └── extract_frames.py         <- one decode; a frame when the picture changes
 ├── transcribe/
