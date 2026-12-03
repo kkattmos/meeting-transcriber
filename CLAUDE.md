@@ -141,6 +141,16 @@ The layer:
   `/opt/meeting-bot-venv`, `MEETING_BROWSER=firefox-esr`,
   `CLAUDE_CLI_BIN=/root/.local/bin/claude`.
 - README's intro, install and web UI notes.
+- `lib/xsession.sh`'s silent Zoom mic has a plain-PulseAudio path: 17.0
+  refuses PipeWire's `media.class`, so `<sink>_mic` is a `module-remap-source`
+  of the monitor of an unused sink `<sink>_micin`; `xsession_audio_stop`
+  unloads both. Verified 2026-12-03 on Ubuntu 26.04.1 with Firefox ESR 140:
+  that device the only input, peak 0, camera denied. `debian13-in-proxmox`
+  (also PulseAudio) does not have this yet.
+
+Checked on the 26.04.1 server (`425y`, repo in `~kkattmos/meeting-transcriber`)
+2026-12-03: setup.sh, every suite, `--browser-smoke` 6/6, both units. Not yet:
+keys, claude CLI, bot sign-in, a live Meet or Zoom call.
 
 Everything below that talks about "the PC", `~/.local` or pm2 describes
 `debian13`; the code paths are the same here (Chrome, if selected, gets

@@ -187,9 +187,14 @@ xsession_audio_stop() {
   local idx
   # Whole-word match: record_screen.sh also loads "<sink>_mic", and a prefix
   # match would unload that one in this one's place.
-  idx="$(pactl list short modules 2>/dev/null \
-         | grep -E "sink_name=${sink}([[:space:]]|\$)" | awk '{print $1}' | head -n 1)" || true
-  [ -n "$idx" ] && pactl unload-module "$idx" 2>/dev/null || true
+  local name
+  # "<name>in" is the sink under a remapped silent mic (plain PulseAudio); the
+  # source goes first, then its master.
+  for name in "source_name=${sink}" "sink_name=${sink}" "sink_name=${sink}in"; do
+    idx="$(pactl list short modules 2>/dev/null \
+           | grep -E "${name}([[:space:]]|\$)" | awk '{print $1}' | head -n 1)" || true
+    [ -n "$idx" ] && pactl unload-module "$idx" 2>/dev/null || true
+  done
   true
 }
 
@@ -198,20 +203,33 @@ xsession_audio_stop() {
 # description: the only input Firefox will then offer (media.audio_loopback_dev).
 # NOT a plain null sink: that is also a speaker, and the bot's call audio went
 # into it instead of the recording (2026-11-06: 1s of sound in 38s).
-# On plain PulseAudio media.class means nothing and a sink appears, so nothing
-# named exactly <sink>_mic is a source: unload, return 1, the mic stays blocked.
+# Plain PulseAudio (this server branch) refuses the media.class argument, so
+# there it is a source remapped from the monitor of a second sink nothing plays
+# into (17.0 on Ubuntu 26.04, 2026-12-03).
 xsession_silent_mic_start() {
   local mic="${1}_mic" desc
   pactl load-module module-null-sink media.class=Audio/Source/Virtual \
     sink_name="$mic" channel_map=mono \
-    sink_properties=device.description="$mic" >/dev/null 2>&1 || return 1
-  desc="$(pactl list sources 2>/dev/null \
-          | sed -n "/Name: ${mic}\$/,/Description:/s/^[[:space:]]*Description: //p")"
+    sink_properties=device.description="$mic" >/dev/null 2>&1 || true
+  desc="$(xsession_source_description "$mic")"
+  if [ -z "$desc" ]; then
+    xsession_audio_stop "$mic"
+    pactl load-module module-null-sink sink_name="${mic}in" >/dev/null 2>&1 \
+      && pactl load-module module-remap-source source_name="$mic" \
+           master="${mic}in.monitor" \
+           source_properties=device.description="$mic" >/dev/null 2>&1 \
+      && desc="$(xsession_source_description "$mic")"
+  fi
   if [ -z "$desc" ]; then
     xsession_audio_stop "$mic"
     return 1
   fi
   printf '%s\n' "$desc"
+}
+
+xsession_source_description() {
+  pactl list sources 2>/dev/null \
+    | sed -n "/Name: ${1}\$/,/Description:/s/^[[:space:]]*Description: //p"
 }
 
 # Turn a run id into something pactl accepts as a sink name.
