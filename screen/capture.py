@@ -531,6 +531,26 @@ def host_end_call(page):
     )
 
 
+# Meet's waiting room (2026-11-08) carries the full call toolbar, Leave
+# button included: the bot "joined" it and filmed 10 silent minutes. Kept to
+# whole phrases, because the in-call poll reads the body too and a chat line
+# must not end a real recording.
+WAITING_ROOM_PHRASES = [
+    "ผู้จัดการประชุมจะนำคุณเข้าร่วม",      # "until the organizer lets you in"
+    "host brings you into the call",
+    "when someone lets you in",
+    "someone will let you in soon",
+]
+
+
+def is_waiting_room(page):
+    try:
+        text = " ".join(page.inner_text("body").split()).lower()
+    except Exception:
+        return False
+    return any(p in text for p in WAITING_ROOM_PHRASES)
+
+
 def is_admitted(page):
     """True once we're actually inside the call (not a waiting/lobby screen)."""
     # English + Thai: see join_google_meet() for why both.
@@ -542,25 +562,10 @@ def is_admitted(page):
         try:
             # exact: "End" matched Zoom's footer "Send Report" on the pre-join page
             if page.get_by_role("button", name=label, exact=True).is_visible(timeout=1000):
-                return True
+                return not is_waiting_room(page)
         except PWTimeout:
             continue
     return False
-
-
-def is_waiting_for_admission(page):
-    try:
-        text = page.inner_text("body").lower()
-    except Exception:
-        return False
-    # Substring match against body text. .lower() doesn't affect Thai chars,
-    # so Thai phrases work as-is.
-    waiting_phrases = [
-        "waiting for the host", "will let you in soon",
-        "someone will let you in", "please wait", "ask to join",
-        "กำลังรอ", "ขอเข้าร่วม",  # Thai: "waiting", "ask to join"
-    ]
-    return any(p in text for p in waiting_phrases)
 
 
 def join_rejection_reason(page):

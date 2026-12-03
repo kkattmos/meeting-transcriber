@@ -81,6 +81,20 @@ class SessionRestoreTest(unittest.TestCase):
     def test_firefox_restores_the_session_that_holds_zooms_login(self):
         self.assertEqual(browser.FIREFOX_PREFS["browser.startup.page"], 3)
 
+    def _open(self, headless):
+        driver = mock.MagicMock()
+        with mock.patch("selenium.webdriver.Firefox", return_value=driver), \
+                mock.patch.object(browser, "browser_binary", return_value="/bin/true"):
+            with browser._open_firefox("/tmp/profile", headless):
+                pass
+        return driver
+
+    def test_the_restored_window_is_sized_to_the_recording(self):
+        # The restore brings back the last window's size over --width/--height.
+        self.assertEqual(self._open(False).set_window_rect.call_args.kwargs,
+                         {"x": 0, "y": 0, "width": browser._W, "height": browser._H})
+        self._open(True).set_window_rect.assert_not_called()
+
 
 class AccountTest(unittest.TestCase):
     def test_parse_list_accounts_json(self):

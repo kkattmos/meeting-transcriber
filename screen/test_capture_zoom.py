@@ -100,6 +100,22 @@ class AdmittedTest(unittest.TestCase):
     def test_the_call_toolbar_is(self):
         self.assertTrue(capture.is_admitted(Page(visible={"Leave", "audio"})))
 
+    def test_meets_waiting_room_is_not_a_call(self):
+        # 2026-11-08: the waiting room shows the hang-up button too.
+        wait = "โปรดรอจนกว่าผู้จัดการประชุมจะนำคุณเข้าร่วม"
+        self.assertFalse(capture.is_admitted(
+            Page(text=wait, visible={"ออกจากการโทร"})))
+        self.assertFalse(capture.is_admitted(Page(
+            text="Please wait until a meeting host brings you into the call",
+            visible={"Leave call"})))
+        self.assertTrue(capture.is_admitted(
+            Page(text="please wait, slides coming", visible={"ออกจากการโทร"})))
+
+    def test_the_waiting_room_ends_in_its_refusal(self):
+        page = Page(text="ไม่มีใครตอบรับคำขอเข้าร่วมสายของคุณ")
+        with mock.patch.object(capture.time, "sleep"):
+            self.assertFalse(capture.wait_for_admission(page, timeout_seconds=5))
+
 
 class LeaveTest(unittest.TestCase):
     def leave(self, page):

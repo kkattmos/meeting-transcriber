@@ -562,6 +562,14 @@ def _open_firefox(profile, headless):
     service = Service(executable_path=gd) if gd else Service()
     driver = webdriver.Firefox(options=opts, service=service)
     try:
+        if not headless:
+            # browser.startup.page=3 restores the last window's size over
+            # --width/--height (seen live 2026-11-15: a Meet drawn 1366x768 in
+            # the 1920x1080 recording). Xvfb has no window manager to refuse it.
+            try:
+                driver.set_window_rect(x=0, y=0, width=_W, height=_H)
+            except Exception as e:
+                print(f"WARNING: could not size the browser window to {GEOMETRY} ({e}).")
         yield FirefoxPage(driver)
     finally:
         try:
